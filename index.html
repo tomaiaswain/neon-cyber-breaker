@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Neon Cyber-Breaker</title>
+    <style>
+        body {
+            background-color: #050510;
+            color: #fff;
+            font-family: 'Courier New', Courier, monospace;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            margin: 0;
+            overflow: hidden;
+        }
+
+        h1 {
+            color: #f0f;
+            text-shadow: 0 0 10px #f0f, 0 0 20px #808;
+            margin-bottom: 5px;
+            text-transform: uppercase;
+            letter-spacing: 4px;
+        }
+
+        #game-container {
+            position: relative;
+        }
+
+        canvas {
+            background-color: #0a0a1a;
+            border: 2px solid #333;
+            border-radius: 4px;
+            box-shadow: 0 0 20px rgba(0, 255, 255, 0.2), inset 0 0 30px rgba(0, 0, 0, 0.9);
+            cursor: none; /* Hide mouse cursor over canvas */
+        }
+
+        #ui-layer {
+            position: absolute;
+            top: 10px;
+            left: 15px;
+            right: 15px;
+            display: flex;
+            justify-content: space-between;
+            font-weight: bold;
+            font-size: 1.2rem;
+            color: #0ff;
+            text-shadow: 0 0 5px #0ff;
+            pointer-events: none;
+        }
+
+        #overlay {
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(5, 5, 16, 0.85);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            border-radius: 4px;
+        }
+
+        #overlay h2 {
+            font-size: 2.5rem;
+            margin-bottom: 10px;
+        }
+
+        .victory { color: #0f0; text-shadow: 0 0 15px #0f0; }
+        .defeat { color: #f00; text-shadow: 0 0 15px #f00; }
+        .start { color: #ff0; text-shadow: 0 0 15px #ff0; }
+
+        button {
+            background: transparent;
+            color: #fff;
+            border: 2px solid #fff;
+            padding: 10px 30px;
+            font-size: 1.2rem;
+            font-family: 'Courier New', Courier, monospace;
+            font-weight: bold;
+            cursor: pointer;
+            transition: all 0.2s;
+            border-radius: 4px;
+            margin-top: 20px;
+        }
+
+        button:hover {
+            background: #fff;
+            color: #000;
+            box-shadow: 0 0 15px #fff;
+        }
+        
+        .hint {
+            margin-top: 20px;
+            color: #777;
+            font-size: 0.9rem;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>Cyber-Breaker</h1>
+
+    <div id="game-container">
+        <canvas id="gameCanvas" width="600" height="500"></canvas>
+        
+        <div id="ui-layer">
+            <div>SCORE: <span id="score">0</span></div>
+            <div>LIVES: <span id="lives">3</span></div>
+        </div>
+
+        <div id="overlay">
+            <h2 id="overlay-title" class="start">SYSTEM READY</h2>
+            <p id="overlay-desc">Use your mouse to control the deflector shield.</p>
+            <button id="action-btn" onclick="startGame()">INITIALIZE</button>
+        </div>
+    </div>
+    
+    <div class="hint">Mouse / Trackpad: Move Paddle | Click: Launch Ball</div>
+
+    <script>
+        const canvas = document.getElementById("gameCanvas");
+        const ctx = canvas.getContext("2d");
+        const scoreDisplay = document.getElementById("score");
+        const livesDisplay = document.getElementById("lives");
+        const overlay = document.getElementById("overlay");
+        const overlayTitle = document.getElementById("overlay-title");
+        const overlayDesc = document.getElementById("overlay-desc");
+        const actionBtn = document.getElementById("action-btn");
+
+        // Game Variables
+        let animationId;
+        let isPlaying = false;
+        let score = 0;
+        let lives = 3;
+
+        // Paddle
+        const paddle = {
+            width: 100, height: 10,
+            x: canvas.width / 2 - 50, y: canvas.height - 30,
+            color: "#0ff" // Cyan
+        };
+
+        // Ball
+        const ball = {
+            x: canvas.width / 2, y: canvas.height - 40,
+            radius: 6, speed: 6, dx: 0, dy: 0,
+            color: "#ff0", // Yellow
+            attached: true // Sticks to paddle before launch
+        };
+
+        // Bricks
+        const brickRowCount = 5;
+        const brickColumnCount = 8;
+        const brickWidth = 60;
+        const brickHeight = 20;
+        const brickPadding = 10;
+        const brickOffsetTop = 60;
+        const brickOffsetLeft = 25;
+        let bricks = [];
+        const colors = ["#f0f", "#0ff", "#0f0", "#ff0", "#f00"];
+
+        // Particle System
+        let particles = [];
+
+        function initBricks() {
+            bricks = [];
+            for (let c = 0; c < brickColumnCount; c++) {
+                bricks[c] = [];
+                for (let r = 0; r < brickRowCount; r++) {
+                    bricks[c][r] = { x: 0, y: 0, status: 1, color: colors[r % colors.length] };
+                }
+            }
+        }
+
+        // --- DRAWING FUNCTIONS ---
+
+        function drawPaddle() {
+            ctx.beginPath();
+            ctx.rect(paddle.x, paddle.y, paddle.width, paddle.height);
+            ctx.fillStyle = paddle.color;
+            ctx.shadowBlur = 15;
+            ctx.shadowColor = paddle.color;
+            ctx.fill();
+            ctx.shadowBlur = 0;
+            ctx.closePath();
+        }
+
+        function drawBall() {
+            ctx.beginPath();
+            ctx.arc(ball.x, ball.y, ball.radius, 0, Math.PI * 2);
+            ctx.fillStyle = ball.color;
+            ctx.shadowBlur = 10;
+            ctx.shadowColor = ball.color;
+            ctx.fill();
+            ctx.shadowBlur = 0;
+            ctx.closePath();
+        }
+
+        function drawBricks() {
+            for (let c = 0; c < brickColumnCount; c++) {
+                for (let r = 0; r < brickRowCount; r++) {
+                    if (bricks[c][r].status === 1) {
+                        let brickX = (c * (brickWidth + brickPadding)) + brickOffsetLeft;
+                        let brickY = (r * (brickHeight + brickPadding)) + brickOffsetTop;
+                        bricks[c][r].x = brickX;
+                        bricks[c][r].y = brickY;
+                        
+                        ctx.beginPath();
+                        ctx.rect(brickX, brickY, brickWidth, brickHeight);
+                        ctx.fillStyle = bricks[c][r].color;
+                        // Light glow
+                        ctx.shadowBlur = 5;
+                        ctx.shadowColor = bricks[c][r].color;
+                        ctx.fill();
+                        ctx.shadowBlur = 0;
+                        ctx.closePath();
+                    }
+                }
+            }
+        }
+
+        function drawParticles() {
+            for (let i = 0; i < particles.length; i++) {
+                let p = particles[i];
+                ctx.beginPath();
+                ctx.rect(p.x, p.y, p.size, p.size);
+                ctx.fillStyle = `rgba(${p.r}, ${p.g}, ${p.b}, ${p.alpha})`;
+                ctx.fill();
+                p.x += p.dx;
+                p.y += p.dy;
+                p.alpha -= 0.02; // Fade out
+            }
+            // Remove dead particles
+            particles = particles.filter(p => p.alpha > 0);
+        }
+
+        // --- PHYSICS & LOGIC ---
+
+        function createExplosion(x, y, hexColor) {
+            // Convert hex to rgb for opacity fading
+            let bigint = parseInt(hexColor.replace('#', ''), 16);
+            let r = (bigint >> 16) & 255;
+            let g = (bigint >> 8) & 255;
+            let b = bigint & 255;
+
+            for (let i = 0; i < 15; i++) {
+                particles.push({
+                    x: x, y: y,
+                    dx: (Math.random() - 0.5) * 8, // Random scatter
+                    dy: (Math.random() - 0.5) * 8,
+                    size: Math.random() * 4 + 2,
+                    r: r, g: g, b: b,
+                    alpha: 1
+                });
+            }
+        }
+
+        function collisionDetection() {
+            for (let c = 0; c < brickColumnCount; c++) {
+                for (let r = 0; r < brickRowCount; r++) {
+                    let b = bricks[c][r];
+                    if (b.status === 1) {
+                        if (ball.x > b.x && ball.x < b.x + brickWidth && ball.y > b.y && ball.y < b.y + brickHeight) {
+                            ball.dy = -ball.dy; // Bounce
+                            b.status = 0; // Break brick
+                            score += 100;
+                            scoreDisplay.innerText = score;
+                            createExplosion(b.x + brickWidth/2, b.y + brickHeight/2, b.color);
+                            
+                            // Check win condition
+                            if (score === brickRowCount * brickColumnCount * 100) {
+                                endGame("FIREWALL BREACHED", "victory", "All blocks destroyed.");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        function update() {
+            if (!isPlaying) return;
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            drawBricks();
+            drawPaddle();
+            drawBall();
+            drawParticles();
+            collisionDetection();
+
+            // Ball attached to paddle
+            if (ball.attached) {
+                ball.x = paddle.x + paddle.width / 2;
+                ball.y = paddle.y - ball.radius - 1;
+            } else {
+                // Ball movement
+                ball.x += ball.dx;
+                ball.y += ball.dy;
+
+                // Wall collision (Left/Right)
+                if (ball.x + ball.dx > canvas.width - ball.radius || ball.x + ball.dx < ball.radius) {
+                    ball.dx = -ball.dx;
+                }
+                // Wall collision (Top)
+                if (ball.y + ball.dy < ball.radius) {
+                    ball.dy = -ball.dy;
+                } 
+                // Bottom
+                else if (ball.y + ball.dy > canvas.height - ball.radius) {
+                    // Paddle collision
+                    if (ball.x > paddle.x && ball.x < paddle.x + paddle.width) {
+                        // Advanced: change angle based on where it hit the paddle
+                        let hitPoint = ball.x - (paddle.x + paddle.width / 2);
+                        ball.dx = hitPoint * 0.15;
+                        ball.dy = -ball.dy;
+                    } else {
+                        // Life lost
+                        lives--;
+                        livesDisplay.innerText = lives;
+                        if (!lives) {
+                            endGame("CONNECTION LOST", "defeat", `Final Score: ${score}`);
+                        } else {
+                            ball.attached = true;
+                        }
+                    }
+                }
+            }
+
+            animationId = requestAnimationFrame(update);
+        }
+
+        // --- CONTROLS ---
+
+        canvas.addEventListener("mousemove", (e) => {
+            let rect = canvas.getBoundingClientRect();
+            let relativeX = e.clientX - rect.left;
+            if (relativeX > 0 && relativeX < canvas.width) {
+                // Center paddle on mouse, but keep inside walls
+                paddle.x = Math.max(0, Math.min(relativeX - paddle.width / 2, canvas.width - paddle.width));
+            }
+        });
+
+        canvas.addEventListener("click", () => {
+            if (isPlaying && ball.attached) {
+                ball.attached = false;
+                ball.dx = 4 * (Math.random() > 0.5 ? 1 : -1); // Launch left or right
+                ball.dy = -ball.speed;
+            }
+        });
+
+        // --- GAME STATES ---
+
+        function startGame() {
+            overlay.style.display = "none";
+            initBricks();
+            score = 0;
+            lives = 3;
+            scoreDisplay.innerText = score;
+            livesDisplay.innerText = lives;
+            ball.attached = true;
+            particles = [];
+            isPlaying = true;
+            cancelAnimationFrame(animationId);
+            update();
+        }
+
+        function endGame(title, colorClass, desc) {
+            isPlaying = false;
+            overlay.style.display = "flex";
+            overlayTitle.innerText = title;
+            overlayTitle.className = colorClass;
+            overlayDesc.innerText = desc;
+            actionBtn.innerText = "REBOOT SYSTEM";
+        }
+    </script>
+</body>
+</html>
